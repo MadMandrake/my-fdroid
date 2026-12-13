@@ -14,21 +14,23 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: fdroid-pages
   cancel-in-progress: false
 
 jobs:
-  update:
+  build:
+    name: Build F-Droid Repository
     runs-on: ubuntu-24.04
     timeout-minutes: 30
 
+    permissions:
+      contents: read
+      pages: read
+
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
 
     steps:
       - name: Checkout
@@ -74,6 +76,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+
+          APPS=$(yq -o=json '.apps' apps.yaml | jq -ce '.[]')
 
           while IFS= read -r app; do
 
@@ -121,7 +125,7 @@ jobs:
 
             echo "::endgroup::"
 
-          done < <(yq -o=json '.apps' apps.yaml | jq -c '.[]')
+          done <<< "$APPS"
 
           test -n "$(find repo -name '*.apk' -print -quit)"
 
@@ -190,6 +194,11 @@ jobs:
 
           test -s repo/index-v1.jar
 
+      - name: Remove signing credentials
+        if: always()
+        run: |
+          rm -f keystore.jks config.yml
+
       - name: Prepare GitHub Pages
         run: |
           cp -a repo public/fdroid/
@@ -215,12 +224,24 @@ jobs:
         uses: actions/upload-pages-artifact@v5
         with:
           path: public
+          retention-days: 7
 
+  deploy:
+    name: Deploy F-Droid Repository
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
-
-      - name: Remove signing credentials
-        if: always()
-        run: |
-          rm -f keystore.jks config.yml

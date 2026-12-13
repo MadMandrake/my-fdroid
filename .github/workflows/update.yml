@@ -41,14 +41,19 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
-            fdroidserver \
+          sudo apt-get install -y --no-install-recommends \
+            pipx \
             jq \
             default-jdk-headless
 
+          pipx install fdroidserver
+
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
           yq --version
           gh --version
-          fdroid --version
+          "$HOME/.local/bin/fdroid" --version
+          pipx runpip fdroidserver show androguard
 
       - name: Prepare directories
         run: |

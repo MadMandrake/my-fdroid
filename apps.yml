@@ -1,0 +1,10 @@
+apps:
+  - name: TizenTube Cobalt
+    github: reisxd/TizenTubeCobalt
+    apk_regex: '^cobalt-arm\.apk$'
+    prerelease: false
+
+  - name: Lumen
+    github: falcofemoralis/lumen
+    apk_regex: '.*-armeabi-v7a\.apk$'
+    prerelease: false

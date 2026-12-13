@@ -1,0 +1,40 @@
+
+# Signing keys and credentials
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.key
+*.pem
+.env
+.env.*
+config.yml
+
+# Downloaded APK files
+*.apk
+*.apks
+*.xapk
+
+# Generated F-Droid repository
+/repo/
+/archive/
+/public/
+/unsigned/
+/tmp/
+/logs/
+/stats/
+
+# F-Droid cache
+.apkcache
+*.pickle
+__pycache__/
+
+# IDE and editor settings
+.idea/
+.vscode/
+*.swp
+
+# OS files
+.DS_Store
+Thumbs.db
+Desktop.ini

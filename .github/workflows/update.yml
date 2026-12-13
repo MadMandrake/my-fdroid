@@ -1,0 +1,213 @@
+
+name: Update F-Droid Repository
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '20 22 * * *'
+  push:
+    branches:
+      - main
+    paths:
+      - apps.yaml
+      - .github/workflows/update.yml
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: fdroid-pages
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure GitHub Pages
+        id: pages
+        uses: actions/configure-pages@v5
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            fdroidserver \
+            jq \
+            default-jdk-headless
+
+          yq --version
+          gh --version
+          fdroid --version
+
+      - name: Prepare directories
+        run: |
+          mkdir -p repo metadata public/fdroid
+          chmod 700 metadata
+
+      - name: Download APKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          while IFS= read -r app; do
+
+            NAME=$(jq -r '.name' <<< "$app")
+            SOURCE=$(jq -r '.github' <<< "$app")
+            REGEX=$(jq -r '.apk_regex' <<< "$app")
+            PRERELEASE=$(jq -r '.prerelease // false' <<< "$app")
+
+            echo "::group::$NAME"
+
+            RELEASE=$(gh api \
+              "repos/$SOURCE/releases?per_page=100" |
+              jq -ce --argjson pre "$PRERELEASE" \
+              '[.[] |
+                select(.draft == false) |
+                select($pre or (.prerelease == false))
+              ] | first')
+
+            TAG=$(jq -r '.tag_name' <<< "$RELEASE")
+
+            ASSET=$(jq -ce --arg regex "$REGEX" \
+              '[.assets[] |
+                select(.name | test($regex))
+              ] |
+              if length == 1 then .[0]
+              else error("Expected exactly one APK")
+              end' <<< "$RELEASE")
+
+            APK_NAME=$(jq -r '.name' <<< "$ASSET")
+            ASSET_ID=$(jq -r '.id' <<< "$ASSET")
+
+            echo "Release: $TAG"
+            echo "APK: $APK_NAME"
+
+            SAFE_SOURCE="${SOURCE//\//_}"
+            TARGET="repo/${SAFE_SOURCE}_${APK_NAME}"
+
+            gh api \
+              -H "Accept: application/octet-stream" \
+              "repos/$SOURCE/releases/assets/$ASSET_ID" \
+              > "$TARGET"
+
+            test -s "$TARGET"
+            unzip -tq "$TARGET"
+
+            echo "::endgroup::"
+
+          done < <(yq -o=json '.apps' apps.yaml | jq -c '.[]')
+
+          test -n "$(find repo -name '*.apk' -print -quit)"
+
+      - name: Verify APK signatures
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" \
+            -name apksigner -type f |
+            sort -V | tail -n 1)
+
+          test -x "$APKSIGNER"
+
+          for APK in repo/*.apk; do
+            echo "Verifying $APK"
+            "$APKSIGNER" verify \
+              --verbose \
+              --print-certs \
+              "$APK"
+          done
+
+      - name: Restore repository signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.FDROID_KEYSTORE }}
+        run: |
+          set -euo pipefail
+
+          test -n "$KEYSTORE_BASE64"
+
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" |
+            base64 --decode > keystore.jks
+
+      - name: Generate F-Droid configuration
+        env:
+          REPO_URL: ${{ steps.pages.outputs.base_url }}/fdroid/repo
+          KEYSTORE_PASS: ${{ secrets.FDROID_KEYSTORE_PASS }}
+        run: |
+          set -euo pipefail
+
+          test -n "$KEYSTORE_PASS"
+
+          umask 077
+
+          jq -n \
+            --arg url "$REPO_URL" \
+            --arg password "$KEYSTORE_PASS" \
+            '{
+              repo_url: $url,
+              repo_name: "Android TV Repository",
+              repo_description: "Applications for Android TV",
+              keystore: "keystore.jks",
+              keystorepass: $password,
+              keypass: $password,
+              repo_keyalias: "fdroid",
+              archive_older: 0,
+              make_current_version_link: false
+            }' > config.yml
+
+          chmod 600 config.yml
+
+      - name: Generate F-Droid index
+        run: |
+          fdroid update --create-metadata
+
+          test -s repo/index-v1.jar
+
+      - name: Prepare GitHub Pages
+        run: |
+          cp -a repo public/fdroid/
+
+          touch public/.nojekyll
+
+          cat > public/index.html <<'EOF'
+          <!DOCTYPE html>
+          <html lang="en">
+          <head>
+            <meta charset="UTF-8">
+            <title>Android TV Repository</title>
+          </head>
+          <body>
+            <h1>Android TV Repository</h1>
+            <p>F-Droid compatible application repository.</p>
+            <a href="./fdroid/repo/">Repository</a>
+          </body>
+          </html>
+          EOF
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+      - name: Remove signing credentials
+        if: always()
+        run: |
+          rm -f keystore.jks config.yml

@@ -1,10 +1,8 @@
-
+[![Update Repository](https://github.com/MadMandrake/my-fdroid/actions/workflows/update.yml/badge.svg)](https://github.com/MadMandrake/my-fdroid/actions/workflows/update.yml)
 
 # My F-Droid Repository
 
-
 A lightweight F-Droid repository for Android TV devices.
-[![Update Repository](https://github.com/MadMandrake/my-fdroid/actions/workflows/update.yml/badge.svg)](https://github.com/MadMandrake/my-fdroid/actions/workflows/update.yml)
 
 ## Installation
 

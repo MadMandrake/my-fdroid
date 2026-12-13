@@ -39,20 +39,28 @@ jobs:
         uses: actions/configure-pages@v6
 
       - name: Install dependencies
+        shell: bash
         run: |
+          set -euo pipefail
+
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             pipx \
             jq \
             default-jdk-headless
 
-          pipx install fdroidserver
+          pipx install fdroidserver==2.4.6
 
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          PIPX_BIN="$(pipx environment --value PIPX_BIN_DIR)"
+
+          export PATH="$PIPX_BIN:$PATH"
+          echo "$PIPX_BIN" >> "$GITHUB_PATH"
 
           yq --version
           gh --version
-          "$HOME/.local/bin/fdroid" --version
+          command -v fdroid
+          fdroid --version
+
           pipx runpip fdroidserver show androguard
 
       - name: Prepare directories
